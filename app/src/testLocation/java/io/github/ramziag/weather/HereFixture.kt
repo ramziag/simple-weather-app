@@ -63,6 +63,9 @@ abstract class HereFixture {
     /** A fresh process, as far as the app's singletons go (files stay). */
     protected fun reset() {
         TestData.resetSingletons()
+        // Offline: with a network (as on CI), a live forecast could replace the fixture's mid-test. A test that
+        // needs answers sets its own fetch.
+        OpenMeteo.fetch = { throw java.io.IOException("no network in tests") }
         Nominatim.fetch = { url ->
             lookups += url
             nominatim(url)
