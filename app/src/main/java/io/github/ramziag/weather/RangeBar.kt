@@ -60,19 +60,20 @@ class RangeBar(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         if (fill.shader != null) canvas.drawRoundRect(x0, 0f, x1, h, r, r, fill)
     }
 
-    private fun colorFor(celsius: Double): Int {
-        // Pastel stops: freezing, cool, mild, warm, hot.
-        val t = ((celsius + 10) / 45).coerceIn(0.0, 1.0) * (STOPS.size - 1)
-        val i = t.toInt().coerceAtMost(STOPS.size - 2)
-        return blend(STOPS[i], STOPS[i + 1], (t - i).toFloat())
-    }
+    companion object {
+        private val STOPS = intArrayOf(0x8FB8F2, 0x86CFE6, 0x9DD9A8, 0xF4C772, 0xF29A85)
 
-    private fun blend(a: Int, b: Int, f: Float): Int {
-        fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - f) + ((b shr shift) and 0xFF) * f).toInt() shl shift
-        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
-    }
+        /** The bar colour for a temperature (also used by the widget's bars). */
+        fun colorFor(celsius: Double): Int {
+            // Pastel stops: freezing, cool, mild, warm, hot.
+            val t = ((celsius + 10) / 45).coerceIn(0.0, 1.0) * (STOPS.size - 1)
+            val i = t.toInt().coerceAtMost(STOPS.size - 2)
+            return blend(STOPS[i], STOPS[i + 1], (t - i).toFloat())
+        }
 
-    private companion object {
-        val STOPS = intArrayOf(0x8FB8F2, 0x86CFE6, 0x9DD9A8, 0xF4C772, 0xF29A85)
+        private fun blend(a: Int, b: Int, f: Float): Int {
+            fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - f) + ((b shr shift) and 0xFF) * f).toInt() shl shift
+            return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+        }
     }
 }

@@ -42,14 +42,34 @@ class WidgetTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val shots = System.getProperty("screenshots.dir")?.let(::File)?.apply { mkdirs() }
 
-    /** A widget size (dp) for each step: on a Pixel with GrapheneOS Launcher3's 5x5 grid, except COMPACT. */
+    /**
+     * A widget size (dp) for each step, on GrapheneOS's launcher with its default 4x6 grid: the classic steps on a
+     * Pixel 9, the roomy ones on an XL Pixel (WIDE_PLUS: with the search bar shown, which takes some height).
+     */
     private val cells = mapOf(
-        Widgets.Size.COMPACT to (237 to 110), // a short row, as on denser grids
-        Widgets.Size.STRIP to (315 to 146),
-        Widgets.Size.SQUARE to (158 to 146),
-        Widgets.Size.WIDE to (315 to 292),
-        Widgets.Size.TALL to (158 to 438),
-        Widgets.Size.LARGE to (315 to 438),
+        Widgets.Size.COMPACT to (179 to 105), // 2x1
+        Widgets.Size.STRIP to (373 to 105), // 4x1
+        Widgets.Size.SQUARE to (179 to 222), // 2x2
+        Widgets.Size.WIDE to (373 to 222), // 4x2
+        Widgets.Size.TALL to (179 to 457), // 2x4
+        Widgets.Size.LARGE to (373 to 457), // 4x4
+        Widgets.Size.STRIP_PLUS to (406 to 116), // 4x1
+        Widgets.Size.WIDE_PLUS to (406 to 222), // 4x2
+        Widgets.Size.WIDE_PLUS_DAYS to (406 to 245), // 4x2
+        Widgets.Size.LARGE_PLUS to (406 to 374), // 4x3
+        Widgets.Size.LARGE_PLUS_MORE to (406 to 503), // 4x4
+    )
+
+    /**
+     * Every widget size (dp) a Pixel 9 can have on GrapheneOS's launcher, worked out from its source: widths by
+     * columns, heights by rows, for each grid it offers (and the default grid with the search bar shown).
+     */
+    private val pixel9 = mapOf(
+        "4x6" to (listOf(179.4, 276.6, 373.7) to listOf(105.5, 222.9, 340.2, 457.5, 574.9, 692.3)),
+        "4x6 with search bar" to (listOf(179.4, 276.6, 373.7) to listOf(94.9, 200.4, 305.9, 411.4, 516.9, 622.4)),
+        "5x6" to (listOf(140.6, 218.3, 296.0, 373.7) to listOf(106.7, 225.5, 344.4, 463.2, 582.0, 700.9)),
+        "3x3" to (listOf(240.0, 368.0) to listOf(183.2, 382.5, 581.8)),
+        "2x2" to (listOf(367.2) to listOf(254.9, 525.7)),
     )
 
     @Before
@@ -58,13 +78,54 @@ class WidgetTest {
     @Test
     fun sizeSteps() {
         for ((size, cell) in cells) assertEquals(size, Widgets.sizeFor(cell.first, cell.second))
-        assertEquals(Widgets.Size.SQUARE, Widgets.sizeFor(158, 292)) // 2x2
-        assertEquals(Widgets.Size.SQUARE, Widgets.sizeFor(237, 292)) // 3x2
-        assertEquals(Widgets.Size.SQUARE, Widgets.sizeFor(280, 146)) // too narrow for the strip's hours
-        assertEquals(Widgets.Size.WIDE, Widgets.sizeFor(280, 292))
-        assertEquals(Widgets.Size.WIDE, Widgets.sizeFor(600, 292))
-        assertEquals(Widgets.Size.COMPACT, Widgets.sizeFor(237, 110)) // a short row
+        assertEquals(Widgets.Size.WIDE, Widgets.sizeFor(276, 222)) // 3x2
+        assertEquals(Widgets.Size.SQUARE, Widgets.sizeFor(218, 225)) // 3x2 on the 5x6 grid: too narrow for the hours
+        assertEquals(Widgets.Size.STRIP, Widgets.sizeFor(300, 116)) // 3x1 on an XL
+        assertEquals(Widgets.Size.WIDE, Widgets.sizeFor(373, 340)) // 4x3: too short for the days
+        assertEquals(Widgets.Size.COMPACT, Widgets.sizeFor(140, 106)) // 2x1 on the 5x6 grid
         assertEquals(Widgets.Size.COMPACT, Widgets.sizeFor(0, 0)) // size not reported yet
+        // The XL's other grid (5x6) and a tablet get the roomy steps too.
+        assertEquals(Widgets.Size.WIDE_PLUS_DAYS, Widgets.sizeFor(407, 247)) // 5x2
+        assertEquals(Widgets.Size.LARGE_PLUS, Widgets.sizeFor(407, 377)) // 5x3
+        assertEquals(Widgets.Size.WIDE_PLUS_DAYS, Widgets.sizeFor(600, 292))
+        // Android 11 keeps the classic steps.
+        assertEquals(Widgets.Size.WIDE, Widgets.sizeFor(406, 374, sdk = 30))
+    }
+
+    /**
+     * The roomy steps are for bigger screens only: on a Pixel 9 every widget size, on every grid, must pick the step
+     * it picked before they existed, so the widget looks exactly as it did. The launcher counts a step as fitting
+     * if it is under the widget's size rounded up plus 1dp, so round up generously here.
+     */
+    @Test
+    fun aPixel9NeverGetsARoomyStep() {
+        for ((grid, sizes) in pixel9) for (w in sizes.first) for (h in sizes.second) {
+            val wDp = kotlin.math.ceil(w).toInt() + 1
+            val hDp = kotlin.math.ceil(h).toInt() + 1
+            val size = Widgets.sizeFor(wDp, hDp)
+            assertTrue("$grid ${w}x$h got $size", !size.roomy)
+            assertEquals("$grid ${w}x$h", Widgets.sizeFor(wDp, hDp, sdk = 30), size)
+        }
+    }
+
+    /** A full-width widget on an XL Pixel, at each height, on both grids and with the search bar shown. */
+    @Test
+    fun anXlGetsTheRoomyStepsAtFullWidth() {
+        val xl = mapOf(
+            "4x6" to (406.3 to listOf(116.0, 245.0, 374.0, 503.0)),
+            "4x6 with search bar" to (406.3 to listOf(105.0, 222.0, 339.0, 456.0)),
+            "5x6" to (407.0 to listOf(117.0, 247.3, 377.7, 508.0)),
+        )
+        val want = mapOf(
+            "4x6" to listOf(Widgets.Size.STRIP_PLUS, Widgets.Size.WIDE_PLUS_DAYS, Widgets.Size.LARGE_PLUS, Widgets.Size.LARGE_PLUS_MORE),
+            "4x6 with search bar" to listOf(Widgets.Size.STRIP_PLUS, Widgets.Size.WIDE_PLUS, Widgets.Size.WIDE_PLUS_DAYS, Widgets.Size.LARGE_PLUS),
+            "5x6" to listOf(Widgets.Size.STRIP_PLUS, Widgets.Size.WIDE_PLUS_DAYS, Widgets.Size.LARGE_PLUS, Widgets.Size.LARGE_PLUS_MORE),
+        )
+        for ((grid, sizes) in xl) {
+            // Rounded down: the widget is at least this big.
+            val picked = sizes.second.map { Widgets.sizeFor(sizes.first.toInt(), it.toInt()) }
+            assertEquals(grid, want.getValue(grid), picked)
+        }
     }
 
     /**
@@ -83,13 +144,22 @@ class WidgetTest {
                 assertEquals("Springfield", view.findViewById<TextView>(R.id.name).text.toString())
                 val hours = view.findViewById<View>(R.id.hours)
                 val days = view.findViewById<View>(R.id.days)
-                val wantHours = size in setOf(Widgets.Size.STRIP, Widgets.Size.WIDE, Widgets.Size.LARGE)
-                val wantDays = size in setOf(Widgets.Size.TALL, Widgets.Size.LARGE)
+                val wantHours = size.hours > 0
+                val wantDays = size.days > 0
                 assertEquals("$size hours", wantHours, hours?.visibility == View.VISIBLE)
                 assertEquals("$size days", wantDays, days?.visibility == View.VISIBLE)
-                // The strip shows the current temperature big already, so its hours start at the next one.
-                if (wantHours) assertEquals(size != Widgets.Size.STRIP, view.findViewById<TextView>(R.id.h0_time).text.toString() == "Now")
-                if (theme == 0 || size == Widgets.Size.WIDE || size == Widgets.Size.LARGE) shot(view, "w-$label-${size.name.lowercase()}")
+                // The strips show the current temperature big already, so their hours start at the next one.
+                val strip = size == Widgets.Size.STRIP || size == Widgets.Size.STRIP_PLUS
+                if (size.roomy) {
+                    assertEquals("$size hours", size.hours, (hours as ViewGroup).childCount)
+                    assertEquals("$size first hour", !strip, hours.findViewById<TextView>(R.id.hour_time).text.toString() == "Now")
+                    val shown = if (wantDays) (days as ViewGroup).childCount else 0
+                    assertEquals("$size days", minOf(size.days, forecast.upcomingDays().size - 1), shown)
+                } else if (wantHours) {
+                    assertEquals(!strip, view.findViewById<TextView>(R.id.h0_time).text.toString() == "Now")
+                }
+                val themed = size == Widgets.Size.WIDE || size == Widgets.Size.LARGE || size == Widgets.Size.LARGE_PLUS
+                if (theme == 0 || themed) shot(view, "w-$label-${size.name.lowercase().replace('_', '-')}")
             }
         }
     }
@@ -101,7 +171,8 @@ class WidgetTest {
         val forecast = ForecastFiles.read(ForecastFiles.file(app, TestData.home))!!
         for (size in Widgets.Size.entries - Widgets.Size.COMPACT) {
             val width = maxOf(size.width, 158)
-            val height = if (size == Widgets.Size.STRIP) 100 else size.height // the one-row strip goes down to any height
+            // The one-row strips go down to any height: a home-screen row is at least about 95dp.
+            val height = if (size.height < Widgets.Size.SQUARE.height) 95 else size.height
             val view = inflateLikeALauncher(Widgets.preview(app, size, TestData.home, forecast), width, height)
             assertFits(view, "$size at ${width}x$height")
         }
@@ -142,6 +213,96 @@ class WidgetTest {
             val visible = { id: Int -> view.findViewById<View>(id)?.visibility == View.VISIBLE }
             assertEquals("$big → $small hours", small == Widgets.Size.WIDE, visible(R.id.hours))
             assertEquals("$big → $small days", false, visible(R.id.days))
+        }
+    }
+
+    /**
+     * All the steps go to the launcher in one message, which Android caps (about 1MB, shared): the rows and bars of
+     * the roomy steps must keep it small.
+     */
+    @Test
+    fun theWholeWidgetStaysSmall() {
+        TestData.seed(app, theme = 0)
+        val mgr = AppWidgetManager.getInstance(app)
+        val id = shadowOf(mgr).createWidget(WeatherWidget::class.java, R.layout.widget_message)
+        val parcel = android.os.Parcel.obtain()
+        try {
+            Widgets.build(app, mgr, id).writeToParcel(parcel, 0)
+            assertTrue("${parcel.dataSize()} bytes", parcel.dataSize() < 150_000)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    /** The roomy steps add their rows on every update: re-applying (as launchers do) must not add them twice. */
+    @Test
+    fun roomyRowsAreReplacedNotAddedOnEachUpdate() {
+        TestData.seed(app, theme = 1)
+        val forecast = ForecastFiles.read(ForecastFiles.file(app, TestData.home))!!
+        val host = app.createPackageContext(app.packageName, 0)
+        val view = inflateLikeALauncher(Widgets.preview(app, Widgets.Size.LARGE_PLUS_MORE, TestData.home, forecast), Widgets.Size.LARGE_PLUS_MORE)
+        val hours = view.findViewById<ViewGroup>(R.id.hours)
+        val days = view.findViewById<ViewGroup>(R.id.days)
+        Widgets.preview(app, Widgets.Size.LARGE_PLUS_MORE, TestData.home, forecast).reapply(host, view)
+        assertEquals(7, hours.childCount)
+        assertEquals(9, days.childCount)
+        // Shrunk to two rows: the same layout with fewer days, then none.
+        Widgets.preview(app, Widgets.Size.WIDE_PLUS_DAYS, TestData.home, forecast).reapply(host, view)
+        assertEquals(7, hours.childCount)
+        assertEquals(2, days.childCount)
+        Widgets.preview(app, Widgets.Size.WIDE_PLUS, TestData.home, forecast).reapply(host, view)
+        assertEquals(View.GONE, days.visibility)
+    }
+
+    /** Each day's bar spans its low to its high on one scale for all the days shown, like the 10-Day page. */
+    @Test
+    fun barsShowEachDaysRangeOnOneScale() {
+        TestData.seed(app, theme = 1)
+        val forecast = ForecastFiles.read(ForecastFiles.file(app, TestData.home))!!
+        val size = Widgets.Size.LARGE_PLUS_MORE
+        val view = inflateLikeALauncher(Widgets.preview(app, size, TestData.home, forecast), size)
+        val shown = forecast.upcomingDays().drop(1).take(size.days)
+        val lo = shown.minOf { it.min }
+        val hi = shown.maxOf { it.max }
+        val rows = view.findViewById<ViewGroup>(R.id.days)
+        assertEquals(shown.size, rows.childCount)
+        for ((i, d) in shown.withIndex()) {
+            val row = rows.getChildAt(i)
+            val track = row.findViewById<View>(R.id.day_track)
+            val fill = row.findViewById<View>(R.id.day_fill)
+            val (trackLeft, fillLeft) = xOf(track) to xOf(fill)
+            val w = track.width.toDouble()
+            assertTrue("track must have room", w > px(100))
+            assertEquals("${d.date} low", (d.min - lo) / (hi - lo) * w, (fillLeft - trackLeft).toDouble(), 2.0)
+            assertEquals("${d.date} high", (d.max - lo) / (hi - lo) * w, (fillLeft + fill.width - trackLeft).toDouble(), 2.0)
+            assertEquals(Fmt(Store.get(app).imperial, false).temp(d.min), row.findViewById<TextView>(R.id.day_min).text.toString())
+        }
+    }
+
+    /** A day without temperatures gets no bar, and doesn't throw the other days' scale off. */
+    @Test
+    fun aDayWithoutTemperaturesHasNoBar() {
+        TestData.seed(app, theme = 1)
+        val now = System.currentTimeMillis()
+        val json = org.json.JSONObject(TestData.forecastJson(now))
+        val daily = json.getJSONObject("daily")
+        daily.getJSONArray("temperature_2m_min").put(1, org.json.JSONObject.NULL) // tomorrow, the first day shown
+        daily.getJSONArray("temperature_2m_max").put(1, org.json.JSONObject.NULL)
+        val forecast = OpenMeteo.parseForecast(json.toString(), now)
+        val size = Widgets.Size.LARGE_PLUS
+        val view = inflateLikeALauncher(Widgets.preview(app, size, TestData.home, forecast), size)
+        val rows = view.findViewById<ViewGroup>(R.id.days)
+        assertEquals(View.INVISIBLE, rows.getChildAt(0).findViewById<View>(R.id.day_fill).visibility)
+        val shown = forecast.upcomingDays().drop(1).take(size.days).drop(1)
+        val lo = shown.minOf { it.min }
+        val hi = shown.maxOf { it.max }
+        for ((i, d) in shown.withIndex()) {
+            val row = rows.getChildAt(i + 1)
+            val track = row.findViewById<View>(R.id.day_track)
+            val fill = row.findViewById<View>(R.id.day_fill)
+            val w = track.width.toDouble()
+            assertEquals("${d.date} low", (d.min - lo) / (hi - lo) * w, (xOf(fill) - xOf(track)).toDouble(), 2.0)
+            assertEquals("${d.date} high", (d.max - lo) / (hi - lo) * w, (xOf(fill) + fill.width - xOf(track)).toDouble(), 2.0)
         }
     }
 
@@ -195,11 +356,14 @@ class WidgetTest {
             )
             val view = shadowOf(mgr).getViewFor(id)
             assertEquals("67°", view.findViewById<TextView>(R.id.temp).text.toString())
-            assertEquals("$size", size == Widgets.Size.LARGE || size == Widgets.Size.TALL, view.findViewById<View>(R.id.days)?.visibility == View.VISIBLE)
+            // Android 11 has the classic steps only: the roomy sizes get the nearest of those.
+            val classic = Widgets.sizeFor(cell.first, cell.second)
+            assertTrue("$size", !classic.roomy)
+            assertEquals("$size", classic == Widgets.Size.LARGE || classic == Widgets.Size.TALL, view.findViewById<View>(R.id.days)?.visibility == View.VISIBLE)
         }
         // And the layouts inflate on Android 11 without the app theme too.
         val forecast = ForecastFiles.read(ForecastFiles.file(app, TestData.home))!!
-        for (size in Widgets.Size.entries) inflateLikeALauncher(Widgets.preview(app, size, TestData.home, forecast), size)
+        for (size in Widgets.Size.entries.filter { !it.roomy }) inflateLikeALauncher(Widgets.preview(app, size, TestData.home, forecast), size)
     }
 
     @Test
@@ -265,6 +429,16 @@ class WidgetTest {
 
     private fun px(dp: Int) = (dp * app.resources.displayMetrics.density).toInt()
 
+    private fun xOf(v: View): Int {
+        var x = 0
+        var p: View? = v
+        while (p != null) {
+            x += p.left
+            p = p.parent as? View
+        }
+        return x
+    }
+
     /** Fails if a visible view sticks out of the padded area of any view around it (the launcher would cut it off). */
     private fun assertFits(root: View, label: String) {
         fun check(v: View, x: Int, y: Int, clip: Rect) {
@@ -285,6 +459,13 @@ class WidgetTest {
     /** Draws the widget on a wallpaper-ish backdrop with launcher-like margins. */
     private fun shot(view: View, name: String) {
         val dir = shots ?: return
+        // Single-line text that isn't left-aligned is scrolled into place just before drawing, which a real window
+        // does and a bare view doesn't: do it here, or right-aligned text (such as the chance of rain) is missing.
+        fun preDraw(v: View) {
+            if (v is TextView) v.onPreDraw()
+            if (v is ViewGroup) for (i in 0 until v.childCount) preDraw(v.getChildAt(i))
+        }
+        preDraw(view)
         val margin = px(12)
         val bitmap = Bitmap.createBitmap(view.width + 2 * margin, view.height + 2 * margin, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

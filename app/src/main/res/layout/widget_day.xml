@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One day in widget_more (added from code): like the 10-Day page, with a low-to-high bar on a scale shared by all
+  the days shown. RemoteViews can't set a view's layout weight, but it can set a LinearLayout's weightSum, so the
+  fill is placed with two nested weightSums (set from code).
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/day_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/widget_text"
+        android:textSize="13sp"
+        android:minWidth="36dp" />
+
+    <ImageView
+        android:id="@+id/day_icon"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="6dp"
+        android:importantForAccessibility="no"
+        android:tint="@color/widget_text" />
+
+    <TextView
+        android:id="@+id/day_pop"
+        android:layout_width="40dp"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/widget_sub"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/day_min"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="38dp"
+        android:gravity="end"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/widget_sub"
+        android:textSize="13sp" />
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="5dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/day_track"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_bar"
+            android:tint="@color/widget_sub" />
+
+        <!-- [0, max] of the track: weightSum = 1 / max (as fractions of the scale). -->
+        <LinearLayout
+            android:id="@+id/day_reach"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal">
+
+            <!-- The fill, [min, max], at the end of that: weightSum = max / (max - min). -->
+            <LinearLayout
+                android:id="@+id/day_span"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/day_fill"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@drawable/widget_bar"
+                    android:clipToOutline="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/day_max"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="30dp"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/widget_text"
+        android:textSize="13sp" />
+</LinearLayout>

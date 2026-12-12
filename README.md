@@ -59,10 +59,21 @@ beyond: the current conditions always, the next hours when it's wide, the next d
 - Uses the app's theme; with **Auto** it follows the system's light/dark mode.
 
 <p>
-  <img src="docs/screenshots/w-auto-square.png" width="120" alt="Widget at 2×1">
+  <img src="docs/screenshots/w-auto-square.png" width="120" alt="Widget at 2×2">
   <img src="docs/screenshots/w-auto-strip.png" width="225" alt="Widget at 4×1">
   <img src="docs/screenshots/w-auto-wide.png" width="225" alt="Widget at 4×2">
-  <img src="docs/screenshots/w-dusk-large.png" width="225" alt="Widget at 4×3 in the Dusk theme">
+  <img src="docs/screenshots/w-dusk-large.png" width="225" alt="Widget at 4×4 in the Dusk theme">
+</p>
+
+On phones with bigger home-screen cells, such as the XL Pixels (and on tablets), a full-width widget shows
+more: 7 hours instead of 6 (4 instead of 3 in one row), and the next days from two rows up, with temperature
+bars like the 10-Day page's. Phones the size of a Pixel 9 never get these and look as above (Android 12 and
+later).
+
+<p>
+  <img src="docs/screenshots/w-auto-strip-plus.png" width="225" alt="Widget at 4×1 on an XL Pixel">
+  <img src="docs/screenshots/w-auto-wide-plus-days.png" width="225" alt="Widget at 4×2 on an XL Pixel">
+  <img src="docs/screenshots/w-dusk-large-plus.png" width="225" alt="Widget at 4×3 on an XL Pixel in the Dusk theme">
 </p>
 
 ## Weather+ (My location)
@@ -170,7 +181,8 @@ Shared code is in `app/src/main/java/io/github/ramziag/weather/`:
 - `Repo.kt`, `ForecastFiles.kt` — memory + disk cache and background loading; the disk cache is shared with
   the widget.
 - `Widgets.kt`, `WeatherWidget.kt`, `WidgetRefreshJob.kt`, `WidgetConfigActivity.kt` — the home-screen widget:
-  drawing (RemoteViews), the system update hook, the background fetch job and the city picker.
+  drawing (RemoteViews, one layout per size step; the roomy steps add their hour and day rows from
+  `widget_hour*.xml` and `widget_day.xml`), the system update hook, the background fetch job and the city picker.
 - `Store.kt` — saved hometown, cities, units and theme; theme list.
 - `Forecast.kt`, `Place.kt`, `Fmt.kt`, `Wmo.kt`, `RangeBar.kt`, `Http.kt` — models, formatting, weather
   codes, the 10-day temperature bar, HTTP helper.

@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.text.format.DateFormat
 import android.util.SizeF
@@ -32,26 +33,50 @@ object Widgets {
     /** Refresh when cached data is older than this; the system's widget update tick comes every 30 min. */
     const val MAX_AGE_MS = 25 * 60 * 1000L
 
+    /**
+     * Where the roomy steps start: wider than any widget on a Pixel 9 (a full-width one is 374dp on GrapheneOS's
+     * launcher, whatever the grid) and no wider than a full-width one on an XL Pixel (406dp). Their heights follow
+     * the XL's two, three and four home-screen rows (245, 374 and 503dp on its default grid).
+     */
+    private const val ROOMY_WIDTH = 390
+
     private const val PREFS = "widgets"
     private const val JOB_REFRESH = 7301
 
     /**
-     * Layout steps: the smallest size in dp each one is picked for. SQUARE starts at one home-screen row, so a
-     * 2x1 widget has room for the city name; STRIP needs more width than the other wide steps to fit its hours
-     * next to the city name. COMPACT is for anything smaller.
+     * Layout steps: the smallest size in dp each one is picked for, and how many hours and days it shows. SQUARE
+     * starts at one home-screen row, so a 2x1 widget has room for the city name; STRIP needs more width than the
+     * other wide steps to fit its hours next to the city name. COMPACT is for anything smaller.
+     *
+     * The [roomy] steps (Android 12+) are for widgets wider than a Pixel 9's screen allows, such as full-width ones
+     * on the XL Pixels (and tablets): more hours, and days with temperature bars when there are rows to spare. A
+     * Pixel 9 never gets one, so the widget looks the same there as before.
      */
-    enum class Size(val width: Int, val height: Int) {
-        COMPACT(110, 50), STRIP(300, 50), SQUARE(110, 130), WIDE(250, 200), TALL(110, 380), LARGE(250, 380)
+    enum class Size(val width: Int, val height: Int, val hours: Int = 0, val days: Int = 0, val roomy: Boolean = false) {
+        COMPACT(110, 50),
+        STRIP(300, 50, hours = 3),
+        SQUARE(110, 130),
+        WIDE(250, 200, hours = 6),
+        TALL(110, 380, days = 3),
+        LARGE(250, 380, hours = 6, days = 4),
+
+        STRIP_PLUS(ROOMY_WIDTH, 50, hours = 4, roomy = true),
+        WIDE_PLUS(ROOMY_WIDTH, 200, hours = 7, roomy = true),
+        WIDE_PLUS_DAYS(ROOMY_WIDTH, 240, hours = 7, days = 2, roomy = true),
+        LARGE_PLUS(ROOMY_WIDTH, 360, hours = 7, days = 6, roomy = true),
+        LARGE_PLUS_MORE(ROOMY_WIDTH, 490, hours = 7, days = 9, roomy = true),
     }
 
     /**
      * The step for a widget size, chosen the way Android 12+ launchers choose among sized RemoteViews: the
-     * closest step that fits, else the smallest. Android 11 uses this directly.
+     * closest step that fits, else the smallest. Android 11 uses this directly, with the classic steps only.
      */
-    fun sizeFor(widthDp: Int, heightDp: Int): Size {
+    fun sizeFor(widthDp: Int, heightDp: Int, sdk: Int = Build.VERSION.SDK_INT): Size {
         fun distance(s: Size): Int = (widthDp - s.width).let { it * it } + (heightDp - s.height).let { it * it }
-        return Size.entries.filter { it.width <= widthDp && it.height <= heightDp }.minByOrNull(::distance) ?: Size.COMPACT
+        return steps(sdk).filter { it.width <= widthDp && it.height <= heightDp }.minByOrNull(::distance) ?: Size.COMPACT
     }
+
+    private fun steps(sdk: Int) = Size.entries.filter { sdk >= 31 || !it.roomy }
 
     private val io = Executors.newSingleThreadExecutor()
 
@@ -91,7 +116,7 @@ object Widgets {
         if (Build.VERSION.SDK_INT >= 31) {
             // One RemoteViews per step (each must be its own instance); the launcher picks as it resizes.
             return RemoteViews(
-                Size.entries.associate { SizeF(it.width.toFloat(), it.height.toFloat()) to views(context, it, place, forecast, fmt, palette, open) },
+                steps(31).associate { SizeF(it.width.toFloat(), it.height.toFloat()) to views(context, it, place, forecast, fmt, palette, open) },
             )
         }
         val options = mgr.getAppWidgetOptions(id)
@@ -115,10 +140,12 @@ object Widgets {
         palette: Palette,
         open: PendingIntent,
     ): RemoteViews {
+        if (size.roomy) return roomy(context, size, place, f, fmt, palette, open)
         val layout = when (size) {
             Size.COMPACT, Size.STRIP -> R.layout.widget_compact
             Size.SQUARE, Size.TALL -> R.layout.widget_narrow
             Size.WIDE, Size.LARGE -> R.layout.widget_full
+            else -> error("$size")
         }
         val v = RemoteViews(context.packageName, layout)
         val primary = mutableListOf(R.id.name, R.id.temp)
@@ -142,11 +169,7 @@ object Widgets {
         }
 
         // Set visibility both ways: a launcher re-applies a smaller step over a bigger one's views.
-        val hourCount = when (size) {
-            Size.STRIP -> 3
-            Size.WIDE, Size.LARGE -> 6
-            else -> 0
-        }
+        val hourCount = size.hours
         if (layout != R.layout.widget_narrow) v.setViewVisibility(R.id.hours, if (hourCount > 0) View.VISIBLE else View.GONE)
         if (hourCount > 0) {
             // The strip already shows the current temperature big, so its hours start at the next one.
@@ -169,11 +192,7 @@ object Widgets {
             }
         }
 
-        val dayCount = when (size) {
-            Size.TALL -> 3
-            Size.LARGE -> 4
-            else -> 0
-        }
+        val dayCount = size.days
         if (layout != R.layout.widget_compact) v.setViewVisibility(R.id.days, if (dayCount > 0) View.VISIBLE else View.GONE)
         if (dayCount > 0) {
             val days = f.upcomingDays().drop(1).take(dayCount) // today is already on top
@@ -195,6 +214,107 @@ object Widgets {
         palette.apply(v, primary, secondary, icons)
         v.setOnClickPendingIntent(android.R.id.background, open)
         return v
+    }
+
+    /**
+     * A [Size.roomy] step: like the classic layouts, but its hours and days are added as rows (so any number fits)
+     * and the days get temperature bars like the 10-Day page's. Separate layouts from the classic steps, so a
+     * launcher never re-applies one kind over the other's views.
+     */
+    private fun roomy(
+        context: Context,
+        size: Size,
+        place: Place,
+        f: Forecast,
+        fmt: Fmt,
+        palette: Palette,
+        open: PendingIntent,
+    ): RemoteViews {
+        val strip = size == Size.STRIP_PLUS
+        val pkg = context.packageName
+        val v = RemoteViews(pkg, if (strip) R.layout.widget_strip else R.layout.widget_more)
+        val c = f.current
+        val today = f.today()
+        v.setTextViewText(R.id.name, place.name)
+        v.setTextViewText(R.id.temp, fmt.temp(c.temp))
+        v.setImageViewResource(R.id.icon, Wmo.widgetIcon(c.code, c.isDay))
+        v.setContentDescription(R.id.icon, Wmo.label(c.code))
+        v.setTextViewText(R.id.hilo, "H ${fmt.temp(today?.max)}  L ${fmt.temp(today?.min)}")
+        val primary = mutableListOf(R.id.name, R.id.temp)
+        val secondary = mutableListOf(R.id.hilo)
+        if (!strip) {
+            v.setTextViewText(R.id.desc, Wmo.label(c.code))
+            v.setTextViewText(R.id.updated, fmt.clock(f.fetchedAt))
+            primary += R.id.desc
+            secondary += R.id.updated
+        }
+        palette.apply(v, primary, secondary, listOf(R.id.icon))
+
+        // Rows are re-added on every update: a launcher re-applies the whole list of actions to the same views.
+        // The strip already shows the current temperature big, so its hours start at the next one.
+        v.removeAllViews(R.id.hours)
+        val hours = f.upcomingHours(size.hours + 1).drop(if (strip) 1 else 0)
+        for (i in 0 until size.hours) {
+            val h = hours.getOrNull(i)
+            val now = !strip && i == 0
+            val row = RemoteViews(pkg, if (strip) R.layout.widget_hour_small else R.layout.widget_hour)
+            row.setTextViewText(R.id.hour_time, if (now) "Now" else h?.let { fmt.hour(it.time) } ?: "")
+            row.setTextViewText(R.id.hour_temp, if (now) fmt.temp(c.temp) else h?.let { fmt.temp(it.temp) } ?: "")
+            val icon = when {
+                now -> Wmo.widgetIcon(c.code, c.isDay)
+                h != null -> Wmo.widgetIcon(h.code, h.isDay)
+                else -> 0
+            }
+            row.setImageViewResource(R.id.hour_icon, icon)
+            palette.paint(row, listOf(R.id.hour_temp), listOf(R.id.hour_time), listOf(R.id.hour_icon))
+            v.addView(R.id.hours, row)
+        }
+
+        if (!strip) {
+            v.removeAllViews(R.id.days)
+            v.setViewVisibility(R.id.days, if (size.days > 0) View.VISIBLE else View.GONE)
+            val days = f.upcomingDays().drop(1).take(size.days) // today is already on top
+            // One scale for all the bars, so the days can be compared at a glance (a missing value has no bar).
+            val lo = days.map { it.min }.filter { !it.isNaN() }.minOrNull() ?: 0.0
+            val hi = days.map { it.max }.filter { !it.isNaN() }.maxOrNull() ?: 1.0
+            val dayName = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+            for (d in days) v.addView(R.id.days, dayRow(context, d, lo, hi, dayName, fmt, palette))
+        }
+
+        v.setOnClickPendingIntent(android.R.id.background, open)
+        return v
+    }
+
+    private fun dayRow(context: Context, d: Day, lo: Double, hi: Double, dayName: DateTimeFormatter, fmt: Fmt, palette: Palette): RemoteViews {
+        val row = RemoteViews(context.packageName, R.layout.widget_day)
+        row.setTextViewText(R.id.day_name, dayName.format(d.date))
+        row.setImageViewResource(R.id.day_icon, Wmo.widgetIcon(d.code, true))
+        row.setContentDescription(R.id.day_icon, Wmo.label(d.code))
+        row.setTextViewText(R.id.day_pop, if (d.pop >= 20) fmt.percent(d.pop) else "")
+        row.setTextViewText(R.id.day_min, fmt.temp(d.min))
+        row.setTextViewText(R.id.day_max, fmt.temp(d.max))
+        palette.paint(row, listOf(R.id.day_name, R.id.day_max), listOf(R.id.day_pop, R.id.day_min), listOf(R.id.day_icon))
+        palette.line(row, R.id.day_track)
+        if (d.min.isNaN() || d.max.isNaN()) {
+            row.setViewVisibility(R.id.day_fill, View.INVISIBLE)
+        } else {
+            // As fractions of the scale, the fill runs from a to b: at least a dot when min = max.
+            val span = (hi - lo).takeIf { it > 0 } ?: 1.0
+            val dot = 0.04
+            val b = ((d.max - lo) / span).coerceIn(dot, 1.0)
+            val a = ((d.min - lo) / span).coerceIn(0.0, b - dot)
+            row.setFloat(R.id.day_reach, "setWeightSum", (1 / b).toFloat())
+            row.setFloat(R.id.day_span, "setWeightSum", (b / (b - a)).toFloat())
+            row.setImageViewBitmap(R.id.day_fill, gradient(d.min, d.max))
+        }
+        return row
+    }
+
+    /** The bar's fill: cold-to-warm like the 10-Day page, as a strip the ImageView stretches (a few hundred bytes). */
+    private fun gradient(min: Double, max: Double): Bitmap {
+        val n = 24
+        val colors = IntArray(n) { RangeBar.colorFor(min + (max - min) * it / (n - 1)) }
+        return Bitmap.createBitmap(colors, n, 1, Bitmap.Config.ARGB_8888)
     }
 
     private fun message(context: Context, text: Int, palette: Palette, open: PendingIntent): RemoteViews {
@@ -314,10 +434,18 @@ object Widgets {
     private class Palette(private val day: IntArray, private val night: IntArray) {
         fun apply(v: RemoteViews, primary: List<Int>, secondary: List<Int>, icons: List<Int>) {
             set(v, R.id.widget_bg, "setColorFilter", BG)
+            paint(v, primary, secondary, icons)
+        }
+
+        /** Colours the given views only (for rows, which have no background of their own). */
+        fun paint(v: RemoteViews, primary: List<Int>, secondary: List<Int>, icons: List<Int>) {
             primary.forEach { set(v, it, "setTextColor", TEXT) }
             secondary.forEach { set(v, it, "setTextColor", SUB) }
             icons.forEach { set(v, it, "setColorFilter", TEXT) }
         }
+
+        /** The track behind a temperature bar. */
+        fun line(v: RemoteViews, id: Int) = set(v, id, "setColorFilter", LINE)
 
         private fun set(v: RemoteViews, id: Int, method: String, i: Int) {
             if (Build.VERSION.SDK_INT >= 31) v.setColorInt(id, method, day[i], night[i]) else v.setInt(id, method, day[i])
@@ -327,12 +455,13 @@ object Widgets {
             private const val BG = 0
             private const val TEXT = 1
             private const val SUB = 2
+            private const val LINE = 3
 
             fun of(context: Context, theme: Int): Palette {
                 fun colors(style: Int): IntArray {
                     val t = ContextThemeWrapper(context, style).theme
                     fun color(attr: Int) = TypedValue().also { t.resolveAttribute(attr, it, true) }.data
-                    return intArrayOf(color(R.attr.wBg), color(R.attr.wText), color(R.attr.wSub))
+                    return intArrayOf(color(R.attr.wBg), color(R.attr.wText), color(R.attr.wSub), color(R.attr.wLine))
                 }
                 if (theme == 0 && Build.VERSION.SDK_INT >= 31) {
                     return Palette(colors(R.style.Theme_Weather_Sky), colors(R.style.Theme_Weather_Dusk))
